@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Download, AlertCircle } from 'lucide-react'
+import { Download } from 'lucide-react'
 
 interface TimelineProps {
   videoPath: string
@@ -9,11 +9,13 @@ interface TimelineProps {
 
 export function Timeline({ videoPath, onExport, isExporting }: TimelineProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const timelineRef = useRef<HTMLDivElement>(null)
   const [duration, setDuration] = useState(0)
   const [startTime, setStartTime] = useState(0)
   const [endTime, setEndTime] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
+  const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | null>(null)
 
   useEffect(() => {
     if (!videoRef.current) return
@@ -36,6 +38,36 @@ export function Timeline({ videoPath, onExport, isExporting }: TimelineProps) {
       video.removeEventListener('timeupdate', handleTimeUpdate)
     }
   }, [videoPath])
+
+  useEffect(() => {
+    if (draggingHandle === null) return
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!timelineRef.current || !duration) return
+
+      const rect = timelineRef.current.getBoundingClientRect()
+      const x = Math.max(0, Math.min(e.clientX - rect.left, rect.width))
+      const newTime = (x / rect.width) * duration
+
+      if (draggingHandle === 'start' && newTime < endTime) {
+        setStartTime(newTime)
+      } else if (draggingHandle === 'end' && newTime > startTime) {
+        setEndTime(newTime)
+      }
+    }
+
+    const handleMouseUp = () => {
+      setDraggingHandle(null)
+    }
+
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [draggingHandle, startTime, endTime, duration])
 
   const handlePlayPause = () => {
     if (!videoRef.current) return
@@ -100,7 +132,16 @@ export function Timeline({ videoPath, onExport, isExporting }: TimelineProps) {
         <p className="text-sm font-medium mb-3">Trim Video</p>
 
         {/* Visual Timeline */}
-        <div className="relative bg-gray-700 h-12 rounded mb-4 overflow-hidden">
+        <div 
+          ref={timelineRef}
+          className="relative bg-gray-700 h-12 rounded mb-4 overflow-hidden cursor-col-resize"
+          onClick={(e) => {
+            if (!videoRef.current || !duration) return
+            const rect = e.currentTarget.getBoundingClientRect()
+            const time = ((e.clientX - rect.left) / rect.width) * duration
+            videoRef.current.currentTime = time
+          }}
+        >
           {duration > 0 && (
             <>
               {/* Selection Highlight */}
@@ -114,7 +155,7 @@ export function Timeline({ videoPath, onExport, isExporting }: TimelineProps) {
 
               {/* Current Playback Position */}
               <div
-                className="absolute w-0.5 bg-white h-full"
+                className="absolute w-0.5 bg-white h-full pointer-events-none"
                 style={{
                   left: `${(currentTime / duration) * 100}%`,
                 }}
@@ -122,39 +163,25 @@ export function Timeline({ videoPath, onExport, isExporting }: TimelineProps) {
 
               {/* Start Handle */}
               <div
-                className="absolute top-0 w-1 h-full bg-blue-400 cursor-col-resize hover:bg-blue-300 group"
-                style={{ left: `${(startTime / duration) * 100}%` }}
-                draggable
-                onDrag={(e) => {
-                  if (e.clientX > 0) {
-                    const rect = e.currentTarget.parentElement!.getBoundingClientRect()
-                    const newStart = (e.clientX - rect.left) / rect.width * duration
-                    handleStartChange(Math.max(0, newStart))
-                  }
-                }}
+                className="absolute top-0 w-1 h-full bg-blue-400 hover:bg-blue-300 cursor-col-resize"
+                style={{ left: `${(startTime / duration) * 100}%`, transform: 'translateX(-50%)' }}
+                onMouseDown={() => setDraggingHandle('start')}
               />
 
               {/* End Handle */}
               <div
-                className="absolute top-0 w-1 h-full bg-blue-400 cursor-col-resize hover:bg-blue-300"
-                style={{ right: `${100 - (endTime / duration) * 100}%` }}
-                draggable
-                onDrag={(e) => {
-                  if (e.clientX > 0) {
-                    const rect = e.currentTarget.parentElement!.getBoundingClientRect()
-                    const newEnd = (e.clientX - rect.left) / rect.width * duration
-                    handleEndChange(Math.min(duration, newEnd))
-                  }
-                }}
+                className="absolute top-0 w-1 h-full bg-blue-400 hover:bg-blue-300 cursor-col-resize"
+                style={{ left: `${(endTime / duration) * 100}%`, transform: 'translateX(-50%)' }}
+                onMouseDown={() => setDraggingHandle('end')}
               />
             </>
           )}
         </div>
 
         {/* Time Inputs */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-2 gap-3 mb-4">
           <div>
-            <label className="text-xs text-gray-400">Start</label>
+            <label className="text-xs text-gray-400">Start (s)</label>
             <input
               type="number"
               min="0"
@@ -166,7 +193,7 @@ export function Timeline({ videoPath, onExport, isExporting }: TimelineProps) {
             />
           </div>
           <div>
-            <label className="text-xs text-gray-400">End</label>
+            <label className="text-xs text-gray-400">End (s)</label>
             <input
               type="number"
               min="0"
@@ -178,6 +205,10 @@ export function Timeline({ videoPath, onExport, isExporting }: TimelineProps) {
             />
           </div>
         </div>
+
+        <p className="text-xs text-gray-400 mb-4">
+          Duration: {formatTime(endTime - startTime)}
+        </p>
       </div>
 
       {/* Export Button */}
