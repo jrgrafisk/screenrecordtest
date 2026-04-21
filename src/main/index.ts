@@ -3,10 +3,10 @@ import path from 'path'
 import isDev from 'electron-is-dev'
 import { spawn } from 'child_process'
 import ffmpegPath from 'ffmpeg-static'
-import os from 'os'
+import { CaptureManager } from './captureManager'
 
 let mainWindow: BrowserWindow | null = null
-let ffmpegProcess: ReturnType<typeof spawn> | null = null
+const captureManager = new CaptureManager()
 
 const createWindow = () => {
   mainWindow = new BrowserWindow({
@@ -47,41 +47,26 @@ app.on('activate', () => {
 
 ipcMain.handle('start-capture', async (event, outputPath: string) => {
   try {
-    if (ffmpegProcess) {
-      ffmpegProcess.kill()
-    }
-
-    const tmpPath = path.join(os.tmpdir(), outputPath)
-    
-    const args = [
-      '-f', 'gdigrab',
-      '-framerate', '30',
-      '-i', 'desktop',
-      '-c:v', 'libx264',
-      '-preset', 'ultrafast',
-      '-qp', '20',
-      tmpPath,
-    ]
-    
-    ffmpegProcess = spawn(ffmpegPath as string, args)
-    
-    return { success: true, path: tmpPath }
+    const recordingPath = await captureManager.startCapture(outputPath)
+    return { success: true, path: recordingPath }
   } catch (error) {
     console.error('Capture error:', error)
-    throw error
+    return { success: false, error: String(error) }
   }
 })
 
 ipcMain.handle('stop-capture', async () => {
-  if (ffmpegProcess) {
-    ffmpegProcess.kill('SIGINT')
-    ffmpegProcess = null
+  try {
+    await captureManager.stopCapture()
+    return { success: true, path: captureManager.getRecordingPath() }
+  } catch (error) {
+    console.error('Stop capture error:', error)
+    return { success: false, error: String(error) }
   }
-  return { success: true }
 })
 
 ipcMain.handle('export-video', async (event, inputPath: string, outputPath: string) => {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const args = [
       '-i', inputPath,
       '-c:v', 'libx264',
@@ -91,19 +76,21 @@ ipcMain.handle('export-video', async (event, inputPath: string, outputPath: stri
       '-y',
       outputPath,
     ]
-    
-    const proc = spawn(ffmpegPath as string, args)
-    
+
+    const proc = spawn(ffmpegPath as string, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+
     proc.on('close', (code) => {
       if (code === 0) {
         resolve({ success: true })
       } else {
-        reject(new Error(`FFmpeg exited with code ${code}`))
+        resolve({ success: false, error: `FFmpeg exited with code ${code}` })
       }
     })
 
     proc.on('error', (err) => {
-      reject(err)
+      resolve({ success: false, error: String(err) })
     })
   })
 })
