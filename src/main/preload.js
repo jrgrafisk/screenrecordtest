@@ -6,4 +6,5 @@ contextBridge.exposeInMainWorld('electron', {
   stopCapture: () => ipcRenderer.invoke('stop-capture'),
   exportVideo: (inputPath, outputPath) =>
     ipcRenderer.invoke('export-video', inputPath, outputPath),
+  openFileDialog: () => ipcRenderer.invoke('open-file-dialog'),
 })

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog } from 'electron'
 import path from 'path'
 import isDev from 'electron-is-dev'
 import { spawn } from 'child_process'
@@ -93,4 +93,18 @@ ipcMain.handle('export-video', async (event, inputPath: string, outputPath: stri
       resolve({ success: false, error: String(err) })
     })
   })
+})
+
+ipcMain.handle('open-file-dialog', async () => {
+  if (!mainWindow) return { success: false, error: 'No window' }
+
+  const result = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openFile'],
+    filters: [
+      { name: 'Videos', extensions: ['mp4', 'webm', 'h264', 'mkv', 'avi'] },
+      { name: 'All Files', extensions: ['*'] },
+    ],
+  })
+
+  return { success: !result.canceled, filePath: result.filePaths[0] }
 })
