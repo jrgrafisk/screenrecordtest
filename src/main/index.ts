@@ -108,3 +108,36 @@ ipcMain.handle('open-file-dialog', async () => {
 
   return { success: !result.canceled, filePath: result.filePaths[0] }
 })
+
+ipcMain.handle('trim-video', async (event, inputPath: string, outputPath: string, startTime: number, endTime: number) => {
+  return new Promise((resolve) => {
+    const duration = endTime - startTime
+    const args = [
+      '-i', inputPath,
+      '-ss', startTime.toString(),
+      '-to', endTime.toString(),
+      '-c:v', 'libx264',
+      '-crf', '23',
+      '-preset', 'medium',
+      '-c:a', 'aac',
+      '-y',
+      outputPath,
+    ]
+
+    const proc = spawn(ffmpegPath as string, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+
+    proc.on('close', (code) => {
+      if (code === 0) {
+        resolve({ success: true })
+      } else {
+        resolve({ success: false, error: `FFmpeg exited with code ${code}` })
+      }
+    })
+
+    proc.on('error', (err) => {
+      resolve({ success: false, error: String(err) })
+    })
+  })
+})

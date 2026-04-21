@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Play, Square, Download, AlertCircle, CheckCircle, Film } from 'lucide-react'
+import { Timeline } from './Timeline'
 
 declare global {
   interface Window {
@@ -7,6 +8,7 @@ declare global {
       startCapture: (outputPath: string) => Promise<{ success: boolean; path?: string; error?: string }>
       stopCapture: () => Promise<{ success: boolean; path?: string; error?: string }>
       exportVideo: (inputPath: string, outputPath: string) => Promise<{ success: boolean; error?: string }>
+      trimVideo: (inputPath: string, outputPath: string, startTime: number, endTime: number) => Promise<{ success: boolean; error?: string }>
       openFileDialog: () => Promise<{ success: boolean; filePath?: string }>
     }
   }
@@ -92,12 +94,33 @@ export default function App() {
     }
   }
 
+  const handleTimelineExport = async (startTime: number, endTime: number) => {
+    if (!editorVideo) return
+
+    try {
+      setIsExporting(true)
+      addMessage('info', 'Trimming and exporting...')
+      const outputPath = editorVideo.replace(/\.[^.]+$/, '_trimmed.mp4')
+      
+      const result = await window.electron.trimVideo(editorVideo, outputPath, startTime, endTime)
+      if (result.success) {
+        addMessage('success', `Trimmed video exported: ${outputPath}`)
+      } else {
+        addMessage('error', result.error || 'Trim failed')
+      }
+    } catch (error) {
+      addMessage('error', `Trim error: ${error}`)
+    } finally {
+      setIsExporting(false)
+    }
+  }
+
   const handleOpenFile = async () => {
     try {
       const result = await window.electron.openFileDialog()
       if (result.success && result.filePath) {
         setEditorVideo(result.filePath)
-        addMessage('success', `Loaded: ${result.filePath}`)
+        addMessage('success', 'Video loaded')
       }
     } catch (error) {
       addMessage('error', `Error opening file: ${error}`)
@@ -218,16 +241,11 @@ export default function App() {
             </button>
 
             {editorVideo && (
-              <div className="p-4 bg-gray-800 rounded-lg border border-gray-700">
-                <p className="text-sm text-gray-400 mb-1">Current video:</p>
-                <p className="text-white font-mono text-xs break-all">{editorVideo}</p>
-              </div>
-            )}
-
-            {editorVideo && (
-              <div className="bg-gray-800 rounded-lg border border-gray-700 p-6">
-                <p className="text-gray-400">Timeline editor (coming soon)</p>
-              </div>
+              <Timeline 
+                videoPath={editorVideo} 
+                onExport={handleTimelineExport}
+                isExporting={isExporting}
+              />
             )}
           </div>
         )}
