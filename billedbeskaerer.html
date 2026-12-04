@@ -13,7 +13,7 @@
     repeating-conic-gradient(#2c3138 0 25%, #252a30 0 50%) 0 0/16px 16px; }
   #drop { position:absolute; inset:16px; border:2px dashed var(--line); border-radius:12px; display:flex; flex-direction:column;
     align-items:center; justify-content:center; gap:12px; color:var(--mut); text-align:center; }
-  #drop[hidden] { display:none; }
+  #drop[hidden], #newimg[hidden] { display:none; }
   #drop.over { border-color:var(--acc); color:var(--txt); }
   aside { width:300px; background:var(--panel); border-left:1px solid var(--line); padding:16px; overflow:auto; display:flex; flex-direction:column; gap:16px; }
   h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--mut); margin:0 0 8px; }
@@ -42,6 +42,9 @@
   </div>
 </div>
 <aside>
+  <section>
+    <label class="btn" id="newimg" style="color:var(--txt);justify-content:center" hidden>Vælg nyt billede…<input id="file2" type="file" accept="image/*" hidden></label>
+  </section>
   <section>
     <h2>Beskæring (format)</h2>
     <div class="row" id="presets">
@@ -77,8 +80,8 @@
   <section>
     <h2>Gem</h2>
     <select id="fmt">
+      <option value="image/jpeg" selected>JPG</option>
       <option value="image/png">PNG</option>
-      <option value="image/jpeg">JPG</option>
       <option value="image/webp">WebP</option>
     </select>
     <div style="margin:8px 0"><small>Kvalitet (JPG/WebP): <span id="qv">92</span>%</small>
@@ -94,7 +97,7 @@
   const cv = $('cv'), ctx = cv.getContext('2d');
   let img = null, name = 'billede';
   let crop = {x:0,y:0,w:0,h:0};
-  let aspect = null;          // null = fri
+  let aspect = null, pct = 1;          // null = fri
   let s = 1;                  // visningsskala (canvas px pr. billed-px)
   const MIN = 10, HS = 8;     // minimum størrelse (billed-px), håndtag-radius (skærm-px)
 
@@ -103,11 +106,12 @@
     if (!file || !file.type.startsWith('image/')) return;
     name = file.name.replace(/\.[^.]+$/, '') || 'billede';
     const url = URL.createObjectURL(file), im = new Image();
-    im.onload = () => { img = im; $('drop').hidden = true; cv.hidden = false; $('save').disabled = false;
+    im.onload = () => { img = im; $('drop').hidden = true; $('newimg').hidden = false; cv.hidden = false; $('save').disabled = false;
       setAspect(null); resetCrop(); layout(); };
     im.src = url;
   }
-  $('file').onchange = e => load(e.target.files[0]);
+  $('file').onchange = e => { load(e.target.files[0]); e.target.value = ''; };
+  $('file2').onchange = e => { load(e.target.files[0]); e.target.value = ''; };
   const drop = $('drop');
   ['dragover','dragenter'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
   ['dragleave','drop'].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
@@ -144,21 +148,22 @@
   function syncOut(force) {        // output følger udsnittet (medmindre et preset styrer den)
     const isPreset = document.querySelector('#presets button.on');
     if (isPreset && !force) { updScale(); return; }
-    if (!isPreset) { $('ow').value = Math.round(crop.w); $('oh').value = Math.round(crop.h); }
+    if (!isPreset) { if (force) pct = 1; $('ow').value = Math.round(crop.w*pct); $('oh').value = Math.round(crop.h*pct); }
     updScale();
   }
+  let userEdit = false;
   function updScale() {
     if (!img) return;
     const p = Math.round($('ow').value / crop.w * 100);
+    if (userEdit) { pct = $('ow').value / crop.w; userEdit = false; }
     $('scale').value = Math.min(300, Math.max(10, p)); $('pct').textContent = p;
     info();
   }
   const ratio = () => crop.w / crop.h;
-  $('ow').oninput = () => { if (!img) return; if ($('lock').checked) $('oh').value = Math.max(1, Math.round($('ow').value / ratio())); updScale(); };
-  $('oh').oninput = () => { if (!img) return; if ($('lock').checked) $('ow').value = Math.max(1, Math.round($('oh').value * ratio())); updScale(); };
+  $('ow').oninput = () => { if (!img) return; if ($('lock').checked) $('oh').value = Math.max(1, Math.round($('ow').value / ratio())); userEdit = true; updScale(); };
+  $('oh').oninput = () => { if (!img) return; if ($('lock').checked) $('ow').value = Math.max(1, Math.round($('oh').value * ratio())); userEdit = true; updScale(); };
   $('scale').oninput = () => { if (!img) return;
-    const f = $('scale').value / 100; $('ow').value = Math.round(crop.w * f); $('oh').value = Math.round(crop.h * f);
-    $('pct').textContent = $('scale').value; info(); };
+    const f = $('scale').value / 100; $('ow').value = Math.round(crop.w * f); $('oh').value = Math.round(crop.h * f); pct = f; $('pct').textContent = $('scale').value; info(); };
   $('q').oninput = () => $('qv').textContent = $('q').value;
   function info() {
     $('info').textContent = img
@@ -217,7 +222,14 @@
   const pos = e => { const r = cv.getBoundingClientRect(); return {x:(e.clientX-r.left)*cv.width/r.width, y:(e.clientY-r.top)*cv.height/r.height}; };
   function hit(p) {
     for (const [k,hx,hy] of handles(true)) if (Math.abs(p.x-hx) <= HS+3 && Math.abs(p.y-hy) <= HS+3) return k;
-    const x = ox+crop.x*s, y = oy+crop.y*s;
+    const x = ox+crop.x*s, y = oy+crop.y*s, w = crop.w*s, h = crop.h*s, T = 6;
+    if (!aspect) {
+      const inX = p.x >= x && p.x <= x+w, inY = p.y >= y && p.y <= y+h;
+      if (inX && Math.abs(p.y-y) <= T) return 'n';
+      if (inX && Math.abs(p.y-y-h) <= T) return 's';
+      if (inY && Math.abs(p.x-x) <= T) return 'w';
+      if (inY && Math.abs(p.x-x-w) <= T) return 'e';
+    }
     if (p.x>=x && p.x<=x+crop.w*s && p.y>=y && p.y<=y+crop.h*s) return 'move';
     return null;
   }
@@ -253,7 +265,7 @@
       }
       crop = {x:l, y:t, w:r-l, h:b-t};
     }
-    if (!document.querySelector('#presets button.on')) { $('ow').value = Math.round(crop.w); $('oh').value = Math.round(crop.h); }
+    if (!document.querySelector('#presets button.on')) { $('ow').value = Math.round(crop.w*pct); $('oh').value = Math.round(crop.h*pct); }
     updScale(); draw();
   });
   const end = () => drag = null;
